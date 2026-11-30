@@ -25,6 +25,10 @@ from grievance_social_protection.validations import (
     validate_external_reporter,
     validate_resolution,
 )
+from grievance_social_protection.work_status import (
+    apply_in_progress_to_update,
+    mark_in_progress,
+)
 from grievance_social_protection.location_scope import (
     ensure_ticket_access,
     normalize_external_reporter_location,
@@ -69,6 +73,7 @@ class TicketService(BaseService):
         ticket = Ticket.objects.filter(id=obj_data.get("id")).first()
         ensure_ticket_access(self.user, ticket)
         normalize_ticket_location(self.user, obj_data, existing_ticket=ticket)
+        apply_in_progress_to_update(ticket, obj_data)
         resolution_error = validate_resolution(obj_data)
         if resolution_error:
             raise ValidationError(resolution_error)
@@ -300,6 +305,7 @@ class CommentService:
         ticket = Ticket.objects.filter(id=ticket_id).first()
         if ticket:
             self._append_comment_id(ticket, comment_id)
+            mark_in_progress(ticket)
             ticket.save(username=self.user.username)
 
     def _append_comment_id(self, ticket, comment_id):

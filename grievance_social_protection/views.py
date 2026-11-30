@@ -13,6 +13,7 @@ from core.views import check_user_rights
 
 from .apps import TicketConfig
 from .models import Ticket, TicketAttachment, TicketMutation
+from .work_status import mark_in_progress
 
 logger = logging.getLogger(__name__)
 
@@ -177,6 +178,10 @@ def upload(request):
                 "mime_type": attachment.mime_type,
             }
         )
+
+    # Attachments added while the ticket is being created don't count as work.
+    if saved and ticket_uuid and mark_in_progress(ticket):
+        ticket.save(username=request.user.username)
 
     http_status = (
         drf_status.HTTP_200_OK if saved else drf_status.HTTP_400_BAD_REQUEST

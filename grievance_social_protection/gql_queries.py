@@ -3,7 +3,6 @@ from graphene import ObjectType
 from graphene_django import DjangoObjectType
 from collections import defaultdict
 from datetime import timedelta
-from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import PermissionDenied
 from django.apps import apps
 from django.db.models import (
@@ -1466,54 +1465,40 @@ class TicketGQLType(DjangoObjectType):
         return not root.version == Ticket.objects.get(id=root.id).version
 
     @staticmethod
+    def _reporter_person(root):
+        reporter = root.reporter if root.reporter_type and root.reporter_id else None
+        if not reporter:
+            return None
+        if root.reporter_type.name == "individual":
+            return reporter
+        if root.reporter_type.name == "beneficiary":
+            return reporter.individual
+        return None
+
+    @staticmethod
     def resolve_reporter_first_name(root, info):
         check_ticket_perms(info)
         if root.external_reporter_first_name:
             return root.external_reporter_first_name
-        if root.reporter_type:
-            content_type = ContentType.objects.get_for_model(
-                root.reporter_type.model_class()
-            )
-            if content_type:
-                model_object = content_type.get_object_for_this_type(
-                    pk=root.reporter_id
-                )
-                if model_object:
-                    if root.reporter_type.name == "individual":
-                        return model_object.first_name
-                    elif root.reporter_type.name == "beneficiary":
-                        return model_object.individual.first_name
-                    elif root.reporter_type.model == GROUP_BENEFICIARY_TYPE:
-                        summary = household_summary(model_object.group)
-                        return summary["representative"] or summary["head"]
-                    elif root.reporter_type.model == LEGACY_HOUSEHOLD_TYPE:
-                        summary = legacy_household_summary(model_object)
-                        return summary["representative"] or summary["head"]
-                    elif root.reporter_type.name == "user":
-                        return None
-        return None
+        person = TicketGQLType._reporter_person(root)
+        if person:
+            return person.first_name
+        model = root.reporter_type.model if root.reporter_type else None
+        if model not in (GROUP_BENEFICIARY_TYPE, LEGACY_HOUSEHOLD_TYPE) or not root.reporter_id or not root.reporter:
+            return None
+        if model == GROUP_BENEFICIARY_TYPE:
+            summary = household_summary(root.reporter.group)
+        else:
+            summary = legacy_household_summary(root.reporter)
+        return summary["representative"] or summary["head"]
 
     @staticmethod
     def resolve_reporter_last_name(root, info):
         check_ticket_perms(info)
         if root.external_reporter_last_name:
             return root.external_reporter_last_name
-        if root.reporter_type:
-            content_type = ContentType.objects.get_for_model(
-                root.reporter_type.model_class()
-            )
-            if content_type:
-                model_object = content_type.get_object_for_this_type(
-                    pk=root.reporter_id
-                )
-                if model_object:
-                    if root.reporter_type.name == "individual":
-                        return model_object.last_name
-                    elif root.reporter_type.name == "beneficiary":
-                        return model_object.individual.last_name
-                    elif root.reporter_type.name == "user":
-                        return None
-        return None
+        person = TicketGQLType._reporter_person(root)
+        return person.last_name if person else None
 
     @staticmethod
     def resolve_reporter_household(root, info):
@@ -1534,22 +1519,8 @@ class TicketGQLType(DjangoObjectType):
     @staticmethod
     def resolve_reporter_dob(root, info):
         check_ticket_perms(info)
-        if root.reporter_type:
-            content_type = ContentType.objects.get_for_model(
-                root.reporter_type.model_class()
-            )
-            if content_type:
-                model_object = content_type.get_object_for_this_type(
-                    pk=root.reporter_id
-                )
-                if model_object:
-                    if root.reporter_type.name == "individual":
-                        return model_object.dob
-                    elif root.reporter_type.name == "beneficiary":
-                        return model_object.individual.dob
-                    elif root.reporter_type.name == "user":
-                        return None
-        return None
+        person = TicketGQLType._reporter_person(root)
+        return person.dob if person else None
 
     class Meta:
         model = Ticket
@@ -1615,64 +1586,32 @@ class CommentGQLType(DjangoObjectType):
         return model_obj_to_json(root.commenter) if root.commenter else None
 
     @staticmethod
+    def _commenter_person(root):
+        commenter = root.commenter if root.commenter_id else None
+        name = root.commenter_type.name if root.commenter_type else None
+        if name == "individual":
+            return commenter
+        if name == "beneficiary" and commenter:
+            return commenter.individual
+        return None
+
+    @staticmethod
     def resolve_commenter_first_name(root, info):
         check_comment_perms(info)
-        if root.commenter_type:
-            content_type = ContentType.objects.get_for_model(
-                root.commenter_type.model_class()
-            )
-            if content_type:
-                model_object = content_type.get_object_for_this_type(
-                    pk=root.commenter_id
-                )
-                if model_object:
-                    if root.commenter_type.name == "individual":
-                        return model_object.first_name
-                    elif root.commenter_type.name == "beneficiary":
-                        return model_object.individual.first_name
-                    elif root.commenter_type.name == "user":
-                        return None
-        return None
+        person = CommentGQLType._commenter_person(root)
+        return person.first_name if person else None
 
     @staticmethod
     def resolve_commenter_last_name(root, info):
         check_comment_perms(info)
-        if root.commenter_type:
-            content_type = ContentType.objects.get_for_model(
-                root.commenter_type.model_class()
-            )
-            if content_type:
-                model_object = content_type.get_object_for_this_type(
-                    pk=root.commenter_id
-                )
-                if model_object:
-                    if root.commenter_type.name == "individual":
-                        return model_object.last_name
-                    elif root.commenter_type.name == "beneficiary":
-                        return model_object.individual.last_name
-                    elif root.commenter_type.name == "user":
-                        return None
-        return None
+        person = CommentGQLType._commenter_person(root)
+        return person.last_name if person else None
 
     @staticmethod
     def resolve_commenter_dob(root, info):
         check_comment_perms(info)
-        if root.commenter_type:
-            content_type = ContentType.objects.get_for_model(
-                root.commenter_type.model_class()
-            )
-            if content_type:
-                model_object = content_type.get_object_for_this_type(
-                    pk=root.commenter_id
-                )
-                if model_object:
-                    if root.commenter_type.name == "individual":
-                        return model_object.dob
-                    elif root.commenter_type.name == "beneficiary":
-                        return model_object.individual.dob
-                    elif root.commenter_type.name == "user":
-                        return None
-        return None
+        person = CommentGQLType._commenter_person(root)
+        return person.dob if person else None
 
     class Meta:
         model = Comment

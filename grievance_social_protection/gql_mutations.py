@@ -85,6 +85,17 @@ def _require_sensitivity_kept(user, ticket, **data):
         _require_permission(user, "gql_mutation_approve_sensitive_closure_perms")
 
 
+def _require_assign_if_handler_changes(user, ticket=None, **data):
+    """Choosing or changing who handles a grievance needs the assign right, not only the update right."""
+    if "attending_staff_id" not in data:
+        return
+    requested = data.get("attending_staff_id")
+    current = getattr(ticket, "attending_staff_id", None) if ticket is not None else None
+    if str(requested or "") == str(current or ""):
+        return
+    _require_permission(user, "gql_mutation_assign_tickets_perms")
+
+
 class CreateTicketInputType(OpenIMISMutation.Input):
     class TicketStatusEnum(graphene.Enum):
         RECEIVED = Ticket.TicketStatus.RECEIVED
@@ -170,6 +181,7 @@ class CreateTicketMutation(BaseHistoryModelCreateMutationMixin, BaseMutation):
     @classmethod
     def _authorize_create(cls, user, **data):
         _require_permission(user, "gql_mutation_create_tickets_perms")
+        _require_assign_if_handler_changes(user, **data)
         if data.get("status") in TERMINAL_TICKET_STATUSES:
             _require_permission(user, "gql_mutation_resolve_grievance_perms")
             _require_sensitive_closure_approval(user, **data)
@@ -216,6 +228,7 @@ class UpdateTicketMutation(BaseHistoryModelUpdateMutationMixin, BaseMutation):
     def _authorize_update(cls, user, **data):
         _require_permission(user, "gql_mutation_update_tickets_perms")
         ticket = _require_ticket_access(user, data["id"]) if data.get("id") else None
+        _require_assign_if_handler_changes(user, ticket, **data)
         if data.get("status") in TERMINAL_TICKET_STATUSES:
             _require_permission(user, "gql_mutation_resolve_grievance_perms")
             _require_sensitive_closure_approval(user, ticket, **data)
@@ -363,14 +376,14 @@ class ReopenTicketMutation(BaseHistoryModelUpdateMutationMixin, BaseMutation):
 
     @classmethod
     def mutate_and_get_payload(cls, root, info, **data):
-        _require_permission(_context_user(info), "gql_mutation_update_tickets_perms")
+        _require_permission(_context_user(info), "gql_mutation_reopen_tickets_perms")
         _require_ticket_access(_context_user(info), data.get("id"))
         return super().mutate_and_get_payload(root, info, **data)
 
     @classmethod
     def _validate_mutation(cls, user, **data):
         super()._validate_mutation(user, **data)
-        _require_permission(user, "gql_mutation_update_tickets_perms")
+        _require_permission(user, "gql_mutation_reopen_tickets_perms")
         _require_ticket_access(user, data.get("id"))
 
     @classmethod
@@ -410,6 +423,7 @@ class CloseTicketMutation(BaseHistoryModelUpdateMutationMixin, BaseMutation):
     def mutate_and_get_payload(cls, root, info, **data):
         cls._authorize_close(_context_user(info))
         ticket = _require_ticket_access(_context_user(info), data.get("id"))
+        _require_assign_if_handler_changes(_context_user(info), ticket, **data)
         _require_sensitive_closure_approval(_context_user(info), ticket, **data)
         return super().mutate_and_get_payload(root, info, **data)
 
@@ -418,6 +432,7 @@ class CloseTicketMutation(BaseHistoryModelUpdateMutationMixin, BaseMutation):
         super()._validate_mutation(user, **data)
         cls._authorize_close(user)
         ticket = _require_ticket_access(user, data.get("id"))
+        _require_assign_if_handler_changes(user, ticket, **data)
         _require_sensitive_closure_approval(user, ticket, **data)
 
     @classmethod
@@ -463,7 +478,7 @@ class CreateGrievanceCategoryMutation(BaseHistoryModelCreateMutationMixin, BaseM
     @classmethod
     def _validate_mutation(cls, user, **data):
         super()._validate_mutation(user, **data)
-        _require_permission(user, "gql_mutation_create_tickets_perms")
+        _require_permission(user, "gql_mutation_create_grievance_categories_perms")
 
     @classmethod
     def _mutate(cls, user, **data):
@@ -487,7 +502,7 @@ class UpdateGrievanceCategoryMutation(BaseHistoryModelUpdateMutationMixin, BaseM
     @classmethod
     def _validate_mutation(cls, user, **data):
         super()._validate_mutation(user, **data)
-        _require_permission(user, "gql_mutation_update_tickets_perms")
+        _require_permission(user, "gql_mutation_update_grievance_categories_perms")
 
     @classmethod
     def _mutate(cls, user, **data):
@@ -511,7 +526,7 @@ class DeleteGrievanceCategoryMutation(BaseHistoryModelDeleteMutationMixin, BaseM
     @classmethod
     def _validate_mutation(cls, user, **data):
         super()._validate_mutation(user, **data)
-        _require_permission(user, "gql_mutation_delete_tickets_perms")
+        _require_permission(user, "gql_mutation_delete_grievance_categories_perms")
         for cat_id in data.get("ids", []):
             if GrievanceType.objects.filter(category_id=cat_id, is_deleted=False).exists():
                 raise ValidationError(
@@ -541,7 +556,7 @@ class CreateGrievanceTypeMutation(BaseHistoryModelCreateMutationMixin, BaseMutat
     @classmethod
     def _validate_mutation(cls, user, **data):
         super()._validate_mutation(user, **data)
-        _require_permission(user, "gql_mutation_create_tickets_perms")
+        _require_permission(user, "gql_mutation_create_grievance_types_perms")
 
     @classmethod
     def _mutate(cls, user, **data):
@@ -565,7 +580,7 @@ class UpdateGrievanceTypeMutation(BaseHistoryModelUpdateMutationMixin, BaseMutat
     @classmethod
     def _validate_mutation(cls, user, **data):
         super()._validate_mutation(user, **data)
-        _require_permission(user, "gql_mutation_update_tickets_perms")
+        _require_permission(user, "gql_mutation_update_grievance_types_perms")
 
     @classmethod
     def _mutate(cls, user, **data):
@@ -589,7 +604,7 @@ class DeleteGrievanceTypeMutation(BaseHistoryModelDeleteMutationMixin, BaseMutat
     @classmethod
     def _validate_mutation(cls, user, **data):
         super()._validate_mutation(user, **data)
-        _require_permission(user, "gql_mutation_delete_tickets_perms")
+        _require_permission(user, "gql_mutation_delete_grievance_types_perms")
 
     class Input(OpenIMISMutation.Input):
         ids = graphene.List(graphene.UUID)
@@ -612,7 +627,7 @@ class CreateGrievanceChannelMutation(BaseHistoryModelCreateMutationMixin, BaseMu
     @classmethod
     def _validate_mutation(cls, user, **data):
         super()._validate_mutation(user, **data)
-        _require_permission(user, "gql_mutation_create_tickets_perms")
+        _require_permission(user, "gql_mutation_create_grievance_channels_perms")
 
     @classmethod
     def _mutate(cls, user, **data):
@@ -636,7 +651,7 @@ class UpdateGrievanceChannelMutation(BaseHistoryModelUpdateMutationMixin, BaseMu
     @classmethod
     def _validate_mutation(cls, user, **data):
         super()._validate_mutation(user, **data)
-        _require_permission(user, "gql_mutation_update_tickets_perms")
+        _require_permission(user, "gql_mutation_update_grievance_channels_perms")
 
     @classmethod
     def _mutate(cls, user, **data):
@@ -660,7 +675,7 @@ class DeleteGrievanceChannelMutation(BaseHistoryModelDeleteMutationMixin, BaseMu
     @classmethod
     def _validate_mutation(cls, user, **data):
         super()._validate_mutation(user, **data)
-        _require_permission(user, "gql_mutation_delete_tickets_perms")
+        _require_permission(user, "gql_mutation_delete_grievance_channels_perms")
 
     class Input(OpenIMISMutation.Input):
         ids = graphene.List(graphene.UUID)

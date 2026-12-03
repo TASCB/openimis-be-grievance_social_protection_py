@@ -106,7 +106,7 @@ class GQLTicketPermissionTestCase(SimpleTestCase):
             ResolveGrievanceByCommentMutation,
             UserWithRights(127006),
         )
-        self._assert_authorized(ReopenTicketMutation, UserWithRights(127002))
+        self._assert_authorized(ReopenTicketMutation, UserWithRights(127009))
         CloseTicketMutation._authorize_close(UserWithRights(127002, 127006))
 
     def test_view_only_user_cannot_query_comments(self):

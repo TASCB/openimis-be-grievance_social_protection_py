@@ -10,17 +10,48 @@ from .gql_queries import *
 from .gql_mutations import *
 from graphql_relay import from_global_id
 from django.utils.translation import gettext_lazy as _
-from .gql_queries import GrievanceTypeGQL, GrievanceCategoryGQL, GrievanceChannelGQL
+from .gql_queries import GrievanceTypeGQL, GrievanceCategoryGQL, GrievanceChannelGQL, can_view_any_report
 from .models import TicketAttachment
 from .location_scope import location_subtree_ids, ticket_queryset_for_user
 from .household_complainant import search_household_beneficiaries, search_legacy_households
+
+
+def setup_permission_fields(*lists):
+    """Every right on the given setup lists ("categories", "types", "channels")."""
+    return tuple(
+        f"gql_{action}_grievance_{name}_perms"
+        for name in lists
+        for action in ("query", "mutation_create", "mutation_update", "mutation_delete")
+    )
 
 
 GRIEVANCE_CONFIG_PERMISSION_FIELDS = (
     "gql_query_tickets_perms",
     "gql_mutation_create_tickets_perms",
     "gql_mutation_update_tickets_perms",
+    *setup_permission_fields("categories", "types", "channels"),
 )
+
+# Who may read a setup list's entries: anyone who can view grievances, since filing picks from the
+# lists, and anyone holding a right on that list. The type form picks a category, so type rights
+# read categories too.
+SETUP_LIST_READERS = {
+    "categories": ("gql_query_tickets_perms", *setup_permission_fields("categories", "types")),
+    "types": ("gql_query_tickets_perms", *setup_permission_fields("types")),
+    "channels": ("gql_query_tickets_perms", *setup_permission_fields("channels")),
+}
+
+
+def _require_location_filter_access(user):
+    """The area pickers serve the grievance list and the reports, so either right opens them."""
+    if user.has_perms(TicketConfig.permissions("gql_query_tickets_perms")) or can_view_any_report(user):
+        return
+    raise PermissionDenied(_("grievance.unauthorized"))
+
+
+def _require_setup_list_access(user, name):
+    if not any(user.has_perms(TicketConfig.permissions(field)) for field in SETUP_LIST_READERS[name]):
+        raise PermissionDenied(_("grievance.unauthorized"))
 
 
 def can_access_grievance_config(user):
@@ -178,10 +209,7 @@ class Query(graphene.ObjectType):
         )
 
     def resolve_grievance_location_scope(self, info, **kwargs):
-        if not info.context.user.has_perms(
-            TicketConfig.permissions("gql_query_tickets_perms")
-        ):
-            raise PermissionDenied(_("grievance.unauthorized"))
+        _require_location_filter_access(info.context.user)
         return build_grievance_location_scope(info.context.user)
 
     def resolve_grievance_locations(
@@ -192,10 +220,7 @@ class Query(graphene.ObjectType):
         search=None,
         **kwargs,
     ):
-        if not info.context.user.has_perms(
-            TicketConfig.permissions("gql_query_tickets_perms")
-        ):
-            raise PermissionDenied(_("grievance.unauthorized"))
+        _require_location_filter_access(info.context.user)
         return grievance_locations_for_user(
             info.context.user,
             location_type,
@@ -328,10 +353,7 @@ class Query(graphene.ObjectType):
 
     def resolve_grievance_types(self, info, category_id=None, is_active=None, **kwargs):
         user = info.context.user
-        if not user.has_perms(
-            TicketConfig.permissions("gql_query_tickets_perms")
-        ):
-            raise PermissionDenied(_("grievance.unauthorized"))
+        _require_setup_list_access(user, "types")
         qs = GrievanceType.objects.select_related("category").all()
         if category_id:
             _type, uuid = from_global_id(category_id)
@@ -342,10 +364,7 @@ class Query(graphene.ObjectType):
 
     def resolve_grievance_categories(self, info, is_active=None, **kwargs):
         user = info.context.user
-        if not user.has_perms(
-            TicketConfig.permissions("gql_query_tickets_perms")
-        ):
-            raise PermissionDenied(_("grievance.unauthorized"))
+        _require_setup_list_access(user, "categories")
         qs = GrievanceCategory.objects.all()
         if is_active is not None:
             qs = qs.filter(is_active=is_active)
@@ -369,10 +388,7 @@ class Query(graphene.ObjectType):
 
     def resolve_grievance_channels(self, info, is_active=None, **kwargs):
         user = info.context.user
-        if not user.has_perms(
-            TicketConfig.permissions("gql_query_tickets_perms")
-        ):
-            raise PermissionDenied(_("grievance.unauthorized"))
+        _require_setup_list_access(user, "channels")
         qs = GrievanceChannel.objects.all()
         if is_active is not None:
             qs = qs.filter(is_active=is_active)

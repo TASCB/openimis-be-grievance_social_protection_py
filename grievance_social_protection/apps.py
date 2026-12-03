@@ -22,6 +22,44 @@ DEFAULT_CFG = {
     # Sensitive tickets (matching priority or flag) also need this to be resolved/closed, and their
     # attending staff can never close them (independent checker).
     "gql_mutation_approve_sensitive_closure_perms": ["127007"],
+    # Split out of the update right (127002), so a supervisor's actions can be told apart from editing:
+    # choosing or changing a grievance's handler and reopening a closed one.
+    "gql_mutation_assign_tickets_perms": ["127008"],
+    "gql_mutation_reopen_tickets_perms": ["127009"],
+    # The setup lists, one right per list and action. "View" opens the list's own page; the lists'
+    # entries stay readable to anyone who can view grievances, because filing picks from them.
+    "gql_query_grievance_categories_perms": ["127100"],
+    "gql_mutation_create_grievance_categories_perms": ["127101"],
+    "gql_mutation_update_grievance_categories_perms": ["127102"],
+    "gql_mutation_delete_grievance_categories_perms": ["127103"],
+    "gql_query_grievance_types_perms": ["127110"],
+    "gql_mutation_create_grievance_types_perms": ["127111"],
+    "gql_mutation_update_grievance_types_perms": ["127112"],
+    "gql_mutation_delete_grievance_types_perms": ["127113"],
+    "gql_query_grievance_channels_perms": ["127120"],
+    "gql_mutation_create_grievance_channels_perms": ["127121"],
+    "gql_mutation_update_grievance_channels_perms": ["127122"],
+    "gql_mutation_delete_grievance_channels_perms": ["127123"],
+    # Reports, one right per report, and the dashboard. A report counts only grievances in the user's
+    # locations; the dashboard shows only the charts whose reports the user may see.
+    "gql_query_grievance_dashboard_perms": ["127200"],
+    "grievance_report_perms": {
+        "SUMMARY": ["127201"],
+        "TREND": ["127202"],
+        "CATEGORY": ["127203"],
+        "CHANNEL": ["127204"],
+        "RESOLUTION_STATUS": ["127205"],
+        "STATUS_BY_TYPE": ["127206"],
+        "STATUS_BY_CATEGORY": ["127207"],
+        "STATUS_BY_CHANNEL": ["127208"],
+        "STATUS_BY_PAA": ["127209"],
+        "PAA_SUMMARY": ["127210"],
+        "PAA_WITHOUT_GRIEVANCES": ["127211"],
+        "CLOSURE_TIMELINE": ["127212"],
+        "CLOSURE_TIMELINE_BY_PAA": ["127213"],
+        "OVERDUE_BY_PAA": ["127214"],
+        "CUSTOM": ["127215"],
+    },
     "sensitive_closure_priorities": ["Critical", "High"],
     "sensitive_closure_flags": [],
     "tickets_attachments_root_path": None,
@@ -53,6 +91,22 @@ class TicketConfig(AppConfig):
     gql_mutation_resolve_grievance_perms = []
     gql_mutation_create_comment_perms = []
     gql_mutation_approve_sensitive_closure_perms = []
+    gql_mutation_assign_tickets_perms = []
+    gql_mutation_reopen_tickets_perms = []
+    gql_query_grievance_dashboard_perms = []
+    grievance_report_perms = {}
+    gql_query_grievance_categories_perms = []
+    gql_mutation_create_grievance_categories_perms = []
+    gql_mutation_update_grievance_categories_perms = []
+    gql_mutation_delete_grievance_categories_perms = []
+    gql_query_grievance_types_perms = []
+    gql_mutation_create_grievance_types_perms = []
+    gql_mutation_update_grievance_types_perms = []
+    gql_mutation_delete_grievance_types_perms = []
+    gql_query_grievance_channels_perms = []
+    gql_mutation_create_grievance_channels_perms = []
+    gql_mutation_update_grievance_channels_perms = []
+    gql_mutation_delete_grievance_channels_perms = []
     sensitive_closure_priorities = DEFAULT_CFG["sensitive_closure_priorities"]
     sensitive_closure_flags = DEFAULT_CFG["sensitive_closure_flags"]
     tickets_attachments_root_path = None
@@ -70,6 +124,11 @@ class TicketConfig(AppConfig):
     @classmethod
     def permissions(cls, field):
         return getattr(cls, field, None) or DEFAULT_CFG[field]
+
+    @classmethod
+    def report_permissions(cls, report):
+        """The rights that open one report; None for a report that has none, which nobody may open."""
+        return (cls.grievance_report_perms or DEFAULT_CFG["grievance_report_perms"]).get(report)
 
     def ready(self):
         from core.models import ModuleConfiguration

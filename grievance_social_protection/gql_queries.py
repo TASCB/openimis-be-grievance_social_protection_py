@@ -25,7 +25,7 @@ from django.utils import timezone
 from django.utils.translation import gettext as _
 from core.gql_queries import UserGQLType
 from location.gql_queries import LocationGQLType
-from .apps import TicketConfig
+from .apps import DEFAULT_CFG, TicketConfig
 from .models import Ticket, Comment, TicketAttachment
 from .household_complainant import (
     GROUP_BENEFICIARY_TYPE, LEGACY_HOUSEHOLD_TYPE, household_summary, legacy_household_summary,
@@ -128,6 +128,21 @@ def check_ticket_perms(info):
     if not info.context.user.has_perms(
         TicketConfig.permissions("gql_query_tickets_perms")
     ):
+        raise PermissionDenied(_("grievance.unauthorized"))
+
+
+def can_view_report(user, report):
+    perms = TicketConfig.report_permissions(report)
+    return bool(perms) and user is not None and user.has_perms(perms)
+
+
+def can_view_any_report(user):
+    reports = TicketConfig.grievance_report_perms or DEFAULT_CFG["grievance_report_perms"]
+    return any(can_view_report(user, report) for report in reports)
+
+
+def check_report_perms(info, report):
+    if not can_view_report(info.context.user, report):
         raise PermissionDenied(_("grievance.unauthorized"))
 
 
@@ -1197,7 +1212,7 @@ def _trend_rows(tickets, period=None, date_from=None, date_to=None):
 
 
 def _report_tickets(info, date_from=None, date_to=None, agent_id=None, paa_id=None, reporter_kind=None):
-    check_ticket_perms(info)
+    # the caller checked the report's own right; the location scope still applies below
     tickets = list(
         _ticket_base_queryset(info.context.user, date_from, date_to, agent_id, reporter_kind)
     )
@@ -1218,6 +1233,7 @@ def resolve_grievance_report_rows(
     period=None,
     reporter_kind=None,
 ):
+    check_report_perms(info, report)
     tickets = _report_tickets(info, date_from, date_to, agent_id, paa_id, reporter_kind)
     return _build_report_rows(
         report,
@@ -1244,7 +1260,17 @@ def resolve_grievance_dashboard_sections(
     period=None,
     reporter_kind=None,
 ):
-    """Several reports from a single ticket load, for the dashboard page."""
+    """Several reports from a single ticket load, for the dashboard page.
+
+    Needs the dashboard right; returns only the reports the user may see, so each chart can be shown
+    or left out on its own.
+    """
+    user = info.context.user
+    if user is None or not user.has_perms(TicketConfig.permissions("gql_query_grievance_dashboard_perms")):
+        raise PermissionDenied(_("grievance.unauthorized"))
+    reports = [report for report in dict.fromkeys(reports or []) if can_view_report(user, report)]
+    if not reports:
+        return []
     tickets = _report_tickets(info, date_from, date_to, agent_id, paa_id, reporter_kind)
     return [
         GrievanceDashboardSectionGQLType(

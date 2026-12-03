@@ -57,7 +57,7 @@ class UserWithRights:
 
 
 def stored_ticket(handler=HANDLER):
-    return SimpleNamespace(id=TICKET_ID, attending_staff_id=handler, priority="Low", flags=None)
+    return SimpleNamespace(id=TICKET_ID, attending_staff_id=handler, priority="Low", flags=None, status="IN_PROGRESS")
 
 
 class AssignRightTestCase(SimpleTestCase):

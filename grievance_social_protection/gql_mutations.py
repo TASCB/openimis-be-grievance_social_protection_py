@@ -34,6 +34,35 @@ TERMINAL_TICKET_STATUSES = {
     Ticket.TicketStatus.CLOSED,
 }
 
+# The status moves an edit may make; anything else goes through Reopen (its own right). Work moves a
+# grievance to In progress by itself (an edit, comment or attachment), so an untouched Received
+# grievance cannot be resolved or closed.
+STATUS_MOVES = {
+    Ticket.TicketStatus.RECEIVED: {Ticket.TicketStatus.IN_PROGRESS},
+    Ticket.TicketStatus.OPEN: {Ticket.TicketStatus.IN_PROGRESS},
+    Ticket.TicketStatus.IN_PROGRESS: {Ticket.TicketStatus.RESOLVED, Ticket.TicketStatus.CLOSED},
+    Ticket.TicketStatus.RESOLVED: {Ticket.TicketStatus.CLOSED},
+    Ticket.TicketStatus.CLOSED: set(),
+}
+
+
+def _status_label(status):
+    try:
+        return Ticket.TicketStatus(status).label
+    except ValueError:
+        return str(status)
+
+
+def _require_status_move(ticket, new_status):
+    """Refuse a status change the workflow does not allow from the ticket's stored status."""
+    if ticket is None or not new_status or str(new_status) == str(ticket.status):
+        return
+    if new_status not in STATUS_MOVES.get(ticket.status, set()):
+        raise ValidationError(
+            f"A grievance that is {_status_label(ticket.status)} cannot be set to {_status_label(new_status)}. "
+            "Resolve or close it once work has started (In progress); use Reopen to reopen it."
+        )
+
 
 def _context_user(info):
     return getattr(getattr(info, "context", None), "user", None)
@@ -182,9 +211,6 @@ class CreateTicketMutation(BaseHistoryModelCreateMutationMixin, BaseMutation):
     def _authorize_create(cls, user, **data):
         _require_permission(user, "gql_mutation_create_tickets_perms")
         _require_assign_if_handler_changes(user, **data)
-        if data.get("status") in TERMINAL_TICKET_STATUSES:
-            _require_permission(user, "gql_mutation_resolve_grievance_perms")
-            _require_sensitive_closure_approval(user, **data)
 
     @classmethod
     def mutate_and_get_payload(cls, root, info, **data):
@@ -202,6 +228,8 @@ class CreateTicketMutation(BaseHistoryModelCreateMutationMixin, BaseMutation):
         if "client_mutation_label" in data:
             data.pop("client_mutation_label")
 
+        # a new grievance is always Received, whatever the caller sent
+        data["status"] = Ticket.TicketStatus.RECEIVED
         service = TicketService(user)
         response = service.create(data)
         if not response["success"]:
@@ -233,6 +261,7 @@ class UpdateTicketMutation(BaseHistoryModelUpdateMutationMixin, BaseMutation):
             _require_permission(user, "gql_mutation_resolve_grievance_perms")
             _require_sensitive_closure_approval(user, ticket, **data)
         if ticket is not None:
+            _require_status_move(ticket, data.get("status"))
             _require_sensitivity_kept(user, ticket, **data)
 
     @classmethod
@@ -334,6 +363,7 @@ class ResolveGrievanceByCommentMutation(
         comment = Comment.objects.filter(id=data.get("id")).select_related("ticket").first()
         if comment is not None:
             ensure_ticket_access(_context_user(info), comment.ticket)
+            _require_status_move(comment.ticket, Ticket.TicketStatus.CLOSED)
             _require_sensitive_closure_approval(_context_user(info), comment.ticket)
         return super().mutate_and_get_payload(root, info, **data)
 
@@ -344,6 +374,7 @@ class ResolveGrievanceByCommentMutation(
         comment = Comment.objects.filter(id=data.get("id")).select_related("ticket").first()
         if comment is not None:
             ensure_ticket_access(user, comment.ticket)
+            _require_status_move(comment.ticket, Ticket.TicketStatus.CLOSED)
             _require_sensitive_closure_approval(user, comment.ticket)
 
     @classmethod
@@ -424,6 +455,7 @@ class CloseTicketMutation(BaseHistoryModelUpdateMutationMixin, BaseMutation):
         cls._authorize_close(_context_user(info))
         ticket = _require_ticket_access(_context_user(info), data.get("id"))
         _require_assign_if_handler_changes(_context_user(info), ticket, **data)
+        _require_status_move(ticket, Ticket.TicketStatus.CLOSED)
         _require_sensitive_closure_approval(_context_user(info), ticket, **data)
         return super().mutate_and_get_payload(root, info, **data)
 
@@ -433,6 +465,7 @@ class CloseTicketMutation(BaseHistoryModelUpdateMutationMixin, BaseMutation):
         cls._authorize_close(user)
         ticket = _require_ticket_access(user, data.get("id"))
         _require_assign_if_handler_changes(user, ticket, **data)
+        _require_status_move(ticket, Ticket.TicketStatus.CLOSED)
         _require_sensitive_closure_approval(user, ticket, **data)
 
     @classmethod

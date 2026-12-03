@@ -5,7 +5,7 @@ from django.core.exceptions import PermissionDenied
 from django.test import SimpleTestCase
 
 from grievance_social_protection import gql_queries
-from grievance_social_protection.apps import DEFAULT_CFG
+from grievance_social_protection.apps import DEFAULT_CFG, REPORT_PERMISSION_FIELDS
 from grievance_social_protection.gql_queries import (
     can_view_any_report,
     resolve_grievance_dashboard_sections,
@@ -13,7 +13,7 @@ from grievance_social_protection.gql_queries import (
 )
 from grievance_social_protection.schema import _require_location_filter_access
 
-REPORT_RIGHTS = {report: int(perms[0]) for report, perms in DEFAULT_CFG["grievance_report_perms"].items()}
+REPORT_RIGHTS = {report: int(DEFAULT_CFG[field][0]) for report, field in REPORT_PERMISSION_FIELDS.items()}
 DASHBOARD = 127200
 
 
@@ -42,6 +42,13 @@ class ReportRightsTestCase(SimpleTestCase):
         for p in patches:
             p.start()
             self.addCleanup(p.stop)
+
+    def test_report_rights_are_listed_for_the_roles_page(self):
+        # core lists only top-level DEFAULT_CFG keys ending in _perms whose value is a list
+        for report, field in REPORT_PERMISSION_FIELDS.items():
+            with self.subTest(report=report):
+                self.assertTrue(field.endswith("_perms"))
+                self.assertIsInstance(DEFAULT_CFG[field], list)
 
     def test_every_report_has_its_own_right(self):
         self.assertEqual(len(REPORT_RIGHTS), 15)

@@ -81,12 +81,12 @@ class SensitiveClosureTestCase(SimpleTestCase):
         _require_sensitivity_kept(self.officer, ticket("Normal"), priority="High")
         _require_sensitivity_kept(self.approver, ticket("High"), priority="Normal")
 
-    def test_creating_an_already_closed_sensitive_ticket_needs_approval(self):
-        creator = UserWithRights(127001, 127006)
-        with self.assertRaises(PermissionDenied):
-            CreateTicketMutation._authorize_create(
-                creator, status=Ticket.TicketStatus.CLOSED, priority="Critical"
-            )
-        CreateTicketMutation._authorize_create(
-            creator, status=Ticket.TicketStatus.CLOSED, priority="Normal"
-        )
+    def test_filing_cannot_create_a_closed_ticket(self):
+        # the status sent on filing is ignored (a new grievance is always Received; see
+        # test_status_workflow), so filing never closes and needs no closure approval
+        creator = UserWithRights(127001)
+        for priority in ("Critical", "Normal"):
+            with self.subTest(priority=priority):
+                CreateTicketMutation._authorize_create(
+                    creator, status=Ticket.TicketStatus.CLOSED, priority=priority
+                )

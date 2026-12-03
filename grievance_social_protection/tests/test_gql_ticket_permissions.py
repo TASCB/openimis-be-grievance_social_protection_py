@@ -44,11 +44,11 @@ class GQLTicketPermissionTestCase(SimpleTestCase):
             creator,
             status=Ticket.TicketStatus.OPEN,
         )
-        with self.assertRaises(PermissionDenied):
-            CreateTicketMutation._authorize_create(
-                creator,
-                status=Ticket.TicketStatus.CLOSED,
-            )
+        # filing ignores the status sent (a new grievance is always Received), so it is not refused
+        CreateTicketMutation._authorize_create(
+            creator,
+            status=Ticket.TicketStatus.CLOSED,
+        )
         self._assert_graphql_denied(creator, self._update_ticket())
         self._assert_graphql_denied(creator, self._reopen_ticket())
         self._assert_graphql_denied(creator, self._close_ticket())

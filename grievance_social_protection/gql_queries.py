@@ -25,7 +25,7 @@ from django.utils import timezone
 from django.utils.translation import gettext as _
 from core.gql_queries import UserGQLType
 from location.gql_queries import LocationGQLType
-from .apps import DEFAULT_CFG, TicketConfig
+from .apps import REPORT_PERMISSION_FIELDS, TicketConfig
 from .models import Ticket, Comment, TicketAttachment
 from .household_complainant import (
     GROUP_BENEFICIARY_TYPE, LEGACY_HOUSEHOLD_TYPE, household_summary, legacy_household_summary,
@@ -137,8 +137,7 @@ def can_view_report(user, report):
 
 
 def can_view_any_report(user):
-    reports = TicketConfig.grievance_report_perms or DEFAULT_CFG["grievance_report_perms"]
-    return any(can_view_report(user, report) for report in reports)
+    return any(can_view_report(user, report) for report in REPORT_PERMISSION_FIELDS)
 
 
 def check_report_perms(info, report):

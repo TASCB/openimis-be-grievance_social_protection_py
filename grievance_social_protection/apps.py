@@ -43,23 +43,21 @@ DEFAULT_CFG = {
     # Reports, one right per report, and the dashboard. A report counts only grievances in the user's
     # locations; the dashboard shows only the charts whose reports the user may see.
     "gql_query_grievance_dashboard_perms": ["127200"],
-    "grievance_report_perms": {
-        "SUMMARY": ["127201"],
-        "TREND": ["127202"],
-        "CATEGORY": ["127203"],
-        "CHANNEL": ["127204"],
-        "RESOLUTION_STATUS": ["127205"],
-        "STATUS_BY_TYPE": ["127206"],
-        "STATUS_BY_CATEGORY": ["127207"],
-        "STATUS_BY_CHANNEL": ["127208"],
-        "STATUS_BY_PAA": ["127209"],
-        "PAA_SUMMARY": ["127210"],
-        "PAA_WITHOUT_GRIEVANCES": ["127211"],
-        "CLOSURE_TIMELINE": ["127212"],
-        "CLOSURE_TIMELINE_BY_PAA": ["127213"],
-        "OVERDUE_BY_PAA": ["127214"],
-        "CUSTOM": ["127215"],
-    },
+    "gql_query_grievance_report_summary_perms": ["127201"],
+    "gql_query_grievance_report_trend_perms": ["127202"],
+    "gql_query_grievance_report_category_perms": ["127203"],
+    "gql_query_grievance_report_channel_perms": ["127204"],
+    "gql_query_grievance_report_resolution_status_perms": ["127205"],
+    "gql_query_grievance_report_status_by_type_perms": ["127206"],
+    "gql_query_grievance_report_status_by_category_perms": ["127207"],
+    "gql_query_grievance_report_status_by_channel_perms": ["127208"],
+    "gql_query_grievance_report_status_by_paa_perms": ["127209"],
+    "gql_query_grievance_report_paa_summary_perms": ["127210"],
+    "gql_query_grievance_report_paa_without_grievances_perms": ["127211"],
+    "gql_query_grievance_report_closure_timeline_perms": ["127212"],
+    "gql_query_grievance_report_closure_timeline_by_paa_perms": ["127213"],
+    "gql_query_grievance_report_overdue_by_paa_perms": ["127214"],
+    "gql_query_grievance_report_custom_perms": ["127215"],
     "sensitive_closure_priorities": ["Critical", "High"],
     "sensitive_closure_flags": [],
     "tickets_attachments_root_path": None,
@@ -80,6 +78,26 @@ DEFAULT_CFG = {
 }
 
 
+# Each report's right is its own config key, so the Roles page lists it (core collects keys ending in _perms).
+REPORT_PERMISSION_FIELDS = {
+    "SUMMARY": "gql_query_grievance_report_summary_perms",
+    "TREND": "gql_query_grievance_report_trend_perms",
+    "CATEGORY": "gql_query_grievance_report_category_perms",
+    "CHANNEL": "gql_query_grievance_report_channel_perms",
+    "RESOLUTION_STATUS": "gql_query_grievance_report_resolution_status_perms",
+    "STATUS_BY_TYPE": "gql_query_grievance_report_status_by_type_perms",
+    "STATUS_BY_CATEGORY": "gql_query_grievance_report_status_by_category_perms",
+    "STATUS_BY_CHANNEL": "gql_query_grievance_report_status_by_channel_perms",
+    "STATUS_BY_PAA": "gql_query_grievance_report_status_by_paa_perms",
+    "PAA_SUMMARY": "gql_query_grievance_report_paa_summary_perms",
+    "PAA_WITHOUT_GRIEVANCES": "gql_query_grievance_report_paa_without_grievances_perms",
+    "CLOSURE_TIMELINE": "gql_query_grievance_report_closure_timeline_perms",
+    "CLOSURE_TIMELINE_BY_PAA": "gql_query_grievance_report_closure_timeline_by_paa_perms",
+    "OVERDUE_BY_PAA": "gql_query_grievance_report_overdue_by_paa_perms",
+    "CUSTOM": "gql_query_grievance_report_custom_perms",
+}
+
+
 class TicketConfig(AppConfig):
     default_auto_field = "django.db.models.BigAutoField"
     name = MODULE_NAME
@@ -94,7 +112,21 @@ class TicketConfig(AppConfig):
     gql_mutation_assign_tickets_perms = []
     gql_mutation_reopen_tickets_perms = []
     gql_query_grievance_dashboard_perms = []
-    grievance_report_perms = {}
+    gql_query_grievance_report_summary_perms = []
+    gql_query_grievance_report_trend_perms = []
+    gql_query_grievance_report_category_perms = []
+    gql_query_grievance_report_channel_perms = []
+    gql_query_grievance_report_resolution_status_perms = []
+    gql_query_grievance_report_status_by_type_perms = []
+    gql_query_grievance_report_status_by_category_perms = []
+    gql_query_grievance_report_status_by_channel_perms = []
+    gql_query_grievance_report_status_by_paa_perms = []
+    gql_query_grievance_report_paa_summary_perms = []
+    gql_query_grievance_report_paa_without_grievances_perms = []
+    gql_query_grievance_report_closure_timeline_perms = []
+    gql_query_grievance_report_closure_timeline_by_paa_perms = []
+    gql_query_grievance_report_overdue_by_paa_perms = []
+    gql_query_grievance_report_custom_perms = []
     gql_query_grievance_categories_perms = []
     gql_mutation_create_grievance_categories_perms = []
     gql_mutation_update_grievance_categories_perms = []
@@ -128,7 +160,8 @@ class TicketConfig(AppConfig):
     @classmethod
     def report_permissions(cls, report):
         """The rights that open one report; None for a report that has none, which nobody may open."""
-        return (cls.grievance_report_perms or DEFAULT_CFG["grievance_report_perms"]).get(report)
+        field = REPORT_PERMISSION_FIELDS.get(report)
+        return cls.permissions(field) if field else None
 
     def ready(self):
         from core.models import ModuleConfiguration

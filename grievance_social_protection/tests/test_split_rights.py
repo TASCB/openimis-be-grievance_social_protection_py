@@ -96,7 +96,7 @@ class AssignRightTestCase(SimpleTestCase):
         CreateTicketMutation._authorize_create(UserWithRights(127001, 127008), attending_staff_id=HANDLER)
 
     def test_closing_cannot_slip_in_a_new_handler(self):
-        closer = UserWithRights(127000, 127002, 127006)
+        closer = UserWithRights(127000, 127006, 127011)
         info = SimpleNamespace(context=SimpleNamespace(user=closer))
         with patch.object(gql_mutations, "_require_ticket_access", return_value=stored_ticket()), \
                 patch.object(BaseMutation, "mutate_and_get_payload", return_value="authorized"):

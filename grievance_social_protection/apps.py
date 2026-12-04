@@ -58,6 +58,15 @@ DEFAULT_CFG = {
     "gql_query_grievance_report_closure_timeline_by_paa_perms": ["127213"],
     "gql_query_grievance_report_overdue_by_paa_perms": ["127214"],
     "gql_query_grievance_report_custom_perms": ["127215"],
+    # Confirm and close: closing a grievance (after Resolve, or directly) and sending a resolution back
+    # to In progress. Resolving stays with 127006 (gql_mutation_resolve_grievance_perms).
+    "gql_mutation_close_tickets_perms": ["127011"],
+    # What a resolution came to, code -> label; recorded with each Resolve.
+    "resolution_outcomes": {
+        "RESOLVED_IN_FAVOUR": "Resolved in the complainant's favour",
+        "NOT_SUBSTANTIATED": "Not substantiated",
+        "REFERRED": "Referred elsewhere",
+    },
     "sensitive_closure_priorities": ["Critical", "High"],
     "sensitive_closure_flags": [],
     "tickets_attachments_root_path": None,
@@ -111,6 +120,8 @@ class TicketConfig(AppConfig):
     gql_mutation_approve_sensitive_closure_perms = []
     gql_mutation_assign_tickets_perms = []
     gql_mutation_reopen_tickets_perms = []
+    gql_mutation_close_tickets_perms = []
+    resolution_outcomes = {}
     gql_query_grievance_dashboard_perms = []
     gql_query_grievance_report_summary_perms = []
     gql_query_grievance_report_trend_perms = []
@@ -241,3 +252,8 @@ class TicketConfig(AppConfig):
         for field in cfg:
             if hasattr(TicketConfig, field):
                 setattr(TicketConfig, field, cfg[field])
+
+
+def resolution_outcomes():
+    """The configured resolution outcomes, code -> label."""
+    return TicketConfig.resolution_outcomes or DEFAULT_CFG["resolution_outcomes"]

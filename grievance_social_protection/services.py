@@ -11,6 +11,7 @@ from core.services.utils import (
     model_representation,
     output_result_success,
 )
+from grievance_social_protection.apps import resolution_outcomes
 from grievance_social_protection.models import (
     Ticket,
     Comment,
@@ -158,12 +159,16 @@ class TicketService(BaseService):
                     self.user, **comment_payload
                 )
 
+                # After Resolve the resolution note stays the resolution, and this closing comment (the
+                # complainant's confirmation) is an ordinary one; on a direct close it is the resolution.
                 comment = Comment(
                     ticket=ticket,
                     comment=comment_text,
                     commenter_type=comment_payload.get("commenter_type"),
                     commenter_id=comment_payload.get("commenter_id"),
-                    is_resolution=True,
+                    is_resolution=not Comment.objects.filter(
+                        ticket=ticket, is_resolution=True
+                    ).exists(),
                 )
                 comment.save(username=self.user.username)
 
@@ -180,6 +185,86 @@ class TicketService(BaseService):
                 model_name=self.OBJECT_TYPE.__name__,
                 method="close_ticket",
                 exception=exc,
+            )
+
+    def _add_comment(self, ticket, text, is_resolution=False):
+        comment = Comment(
+            ticket=ticket,
+            comment=text,
+            commenter_type=ContentType.objects.get(app_label="core", model="user"),
+            commenter_id=str(self.user.id),
+            is_resolution=is_resolution,
+        )
+        comment.save(username=self.user.username)
+        CommentService(self.user)._append_comment_id(ticket, comment.id)
+        return comment
+
+    @register_service_signal("ticket_service.resolve_ticket")
+    @check_authentication
+    def resolve_ticket(self, obj_data):
+        """The handler marks the work done: a required note on what was done, the outcome and how the
+        complainant was told. The note becomes the resolution comment; the status becomes Resolved."""
+        try:
+            with transaction.atomic():
+                ticket = Ticket.objects.filter(id=obj_data.get("id")).first()
+                if not ticket:
+                    raise ValidationError("Ticket not found")
+                ensure_ticket_access(self.user, ticket)
+                done = (obj_data.get("comment") or "").strip()
+                if not done:
+                    raise ValidationError("Say what was done to resolve the grievance")
+                outcomes = resolution_outcomes()
+                outcome = obj_data.get("outcome")
+                if outcome not in outcomes:
+                    raise ValidationError(
+                        f"Choose an outcome: {', '.join(outcomes.values())}"
+                    )
+                informed = (obj_data.get("complainant_informed") or "").strip()
+
+                lines = [done, "", f"Outcome: {outcomes[outcome]}"]
+                if informed:
+                    lines.append(f"Complainant informed: {informed}")
+                self._check_if_comment_resolution(ticket.id)
+                self._add_comment(ticket, "\n".join(lines), is_resolution=True)
+
+                json_ext = dict(ticket.json_ext or {})
+                json_ext["resolution"] = {
+                    "outcome": outcome,
+                    "complainant_informed": informed or None,
+                    "resolved_by": self.user.username,
+                    "resolved_at": str(TimeUtils.now()),
+                }
+                ticket.json_ext = json_ext
+                ticket.status = Ticket.TicketStatus.RESOLVED
+                ticket.save(username=self.user.username)
+                return {"success": True, "message": "Ok", "detail": "resolve_ticket"}
+        except Exception as exc:
+            return output_exception(
+                model_name=self.OBJECT_TYPE.__name__, method="resolve_ticket", exception=exc
+            )
+
+    @register_service_signal("ticket_service.send_back_ticket")
+    @check_authentication
+    def send_back_ticket(self, obj_data):
+        """The complainant says it is not fixed: back to In progress with the reason. The resolution
+        note loses its mark, so the next Resolve sets a new one."""
+        try:
+            with transaction.atomic():
+                ticket = Ticket.objects.filter(id=obj_data.get("id")).first()
+                if not ticket:
+                    raise ValidationError("Ticket not found")
+                ensure_ticket_access(self.user, ticket)
+                reason = (obj_data.get("reason") or "").strip()
+                if not reason:
+                    raise ValidationError("Say why the resolution is sent back")
+                self._check_if_comment_resolution(ticket.id)
+                self._add_comment(ticket, f"Sent back: {reason}")
+                ticket.status = Ticket.TicketStatus.IN_PROGRESS
+                ticket.save(username=self.user.username)
+                return {"success": True, "message": "Ok", "detail": "send_back_ticket"}
+        except Exception as exc:
+            return output_exception(
+                model_name=self.OBJECT_TYPE.__name__, method="send_back_ticket", exception=exc
             )
 
     @register_service_signal("ticket_service.reopen_ticket")

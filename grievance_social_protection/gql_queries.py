@@ -1681,8 +1681,14 @@ class ResolutionTimesByCategoryGQLType(ObjectType):
     resolution_time = graphene.String()
 
 
+class ResolutionOutcomeGQLType(ObjectType):
+    code = graphene.String()
+    label = graphene.String()
+
+
 class GrievanceTypeConfigurationGQLType(ObjectType):
     grievance_types = graphene.List(graphene.String)
+    resolution_outcomes = graphene.List(ResolutionOutcomeGQLType)
     grievance_flags = graphene.List(graphene.String)
     grievance_channels = graphene.List(graphene.String)
     grievance_category_staff_roles = graphene.List(AttendingStaffRoleGQLType)
@@ -1692,6 +1698,11 @@ class GrievanceTypeConfigurationGQLType(ObjectType):
 
     def resolve_grievance_types(self, info):
         return TicketConfig.grievance_types
+
+    def resolve_resolution_outcomes(self, info):
+        from .apps import resolution_outcomes
+
+        return [ResolutionOutcomeGQLType(code=code, label=label) for code, label in resolution_outcomes().items()]
 
     def resolve_grievance_flags(self, info):
         return TicketConfig.grievance_flags

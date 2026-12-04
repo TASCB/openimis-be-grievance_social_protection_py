@@ -29,20 +29,24 @@ from .location_scope import ensure_ticket_access
 from .sensitive_closure import is_sensitive, sensitive_after_update, ticket_is_sensitive
 
 
-TERMINAL_TICKET_STATUSES = {
-    Ticket.TicketStatus.RESOLVED,
-    Ticket.TicketStatus.CLOSED,
-}
-
-# The status moves an edit may make; anything else goes through Reopen (its own right). Work moves a
-# grievance to In progress by itself (an edit, comment or attachment), so an untouched Received
-# grievance cannot be resolved or closed.
+# The whole workflow. Each move is its own action with its own right:
+#   Received/Open -> In progress   Start work, or any edit, comment or attachment (127002)
+#   In progress   -> Resolved      Resolve, with what was done and the outcome (127006)
+#   Resolved      -> Closed        Confirm and close, with the complainant's confirmation (127011)
+#   In progress   -> Closed        Close directly, a routine case (127011 and 127006)
+#   Resolved      -> In progress   Send back, with the reason (127011)
+#   Closed        -> Open          Reopen (127009)
 STATUS_MOVES = {
     Ticket.TicketStatus.RECEIVED: {Ticket.TicketStatus.IN_PROGRESS},
     Ticket.TicketStatus.OPEN: {Ticket.TicketStatus.IN_PROGRESS},
     Ticket.TicketStatus.IN_PROGRESS: {Ticket.TicketStatus.RESOLVED, Ticket.TicketStatus.CLOSED},
-    Ticket.TicketStatus.RESOLVED: {Ticket.TicketStatus.CLOSED},
+    Ticket.TicketStatus.RESOLVED: {Ticket.TicketStatus.CLOSED, Ticket.TicketStatus.IN_PROGRESS},
     Ticket.TicketStatus.CLOSED: set(),
+}
+# The only status change an edit may make; everything else goes through its action.
+EDIT_STATUS_MOVES = {
+    Ticket.TicketStatus.RECEIVED: {Ticket.TicketStatus.IN_PROGRESS},
+    Ticket.TicketStatus.OPEN: {Ticket.TicketStatus.IN_PROGRESS},
 }
 
 
@@ -60,8 +64,33 @@ def _require_status_move(ticket, new_status):
     if new_status not in STATUS_MOVES.get(ticket.status, set()):
         raise ValidationError(
             f"A grievance that is {_status_label(ticket.status)} cannot be set to {_status_label(new_status)}. "
-            "Resolve or close it once work has started (In progress); use Reopen to reopen it."
+            "Start work first, resolve it, then confirm and close it; use Reopen to reopen it."
         )
+
+
+def _require_edit_status_move(ticket, new_status):
+    """An edit changes status only by starting work; the other moves are actions with their own rights."""
+    if not new_status or (ticket is not None and str(new_status) == str(ticket.status)):
+        return
+    allowed = EDIT_STATUS_MOVES.get(ticket.status, set()) if ticket is not None else {Ticket.TicketStatus.IN_PROGRESS}
+    if new_status not in allowed:
+        raise ValidationError(
+            f"The status cannot be changed to {_status_label(new_status)} by editing. "
+            "Use Start work, Resolve, Confirm and close, Send back or Reopen."
+        )
+
+
+def _resolved_by(ticket):
+    return ((getattr(ticket, "json_ext", None) or {}).get("resolution") or {}).get("resolved_by")
+
+
+def _require_close_rights(user, ticket, **data):
+    """Close needs 127011; a direct close from In progress also resolves, so it needs 127006 as well."""
+    _require_permission(user, "gql_mutation_close_tickets_perms")
+    if ticket is not None and ticket.status != Ticket.TicketStatus.RESOLVED:
+        _require_permission(user, "gql_mutation_resolve_grievance_perms")
+    _require_status_move(ticket, Ticket.TicketStatus.CLOSED)
+    _require_sensitive_closure_approval(user, ticket, **data)
 
 
 def _context_user(info):
@@ -106,6 +135,9 @@ def _require_sensitive_closure_approval(user, ticket=None, **data):
     if ticket is not None and ticket.attending_staff_id is not None \
             and ticket.attending_staff_id == getattr(user, "id", None):
         raise PermissionDenied(_("This grievance is assigned to you, so another person must close it."))
+    if ticket is not None and _resolved_by(ticket) \
+            and _resolved_by(ticket) == getattr(user, "username", None):
+        raise PermissionDenied(_("You resolved this grievance, so another person must close it."))
 
 
 def _require_sensitivity_kept(user, ticket, **data):
@@ -257,11 +289,8 @@ class UpdateTicketMutation(BaseHistoryModelUpdateMutationMixin, BaseMutation):
         _require_permission(user, "gql_mutation_update_tickets_perms")
         ticket = _require_ticket_access(user, data["id"]) if data.get("id") else None
         _require_assign_if_handler_changes(user, ticket, **data)
-        if data.get("status") in TERMINAL_TICKET_STATUSES:
-            _require_permission(user, "gql_mutation_resolve_grievance_perms")
-            _require_sensitive_closure_approval(user, ticket, **data)
+        _require_edit_status_move(ticket, data.get("status"))
         if ticket is not None:
-            _require_status_move(ticket, data.get("status"))
             _require_sensitivity_kept(user, ticket, **data)
 
     @classmethod
@@ -356,26 +385,24 @@ class ResolveGrievanceByCommentMutation(
 
     @classmethod
     def mutate_and_get_payload(cls, root, info, **data):
-        _require_permission(
-            _context_user(info),
-            "gql_mutation_resolve_grievance_perms",
-        )
-        comment = Comment.objects.filter(id=data.get("id")).select_related("ticket").first()
-        if comment is not None:
-            ensure_ticket_access(_context_user(info), comment.ticket)
-            _require_status_move(comment.ticket, Ticket.TicketStatus.CLOSED)
-            _require_sensitive_closure_approval(_context_user(info), comment.ticket)
+        cls._authorize(_context_user(info), **data)
         return super().mutate_and_get_payload(root, info, **data)
+
+    @classmethod
+    def _authorize(cls, user, **data):
+        # Marks a comment as the resolution and closes: resolve and close in one step, so both rights.
+        _require_permission(user, "gql_mutation_resolve_grievance_perms")
+        comment = Comment.objects.filter(id=data.get("id")).select_related("ticket").first()
+        if comment is None:
+            _require_permission(user, "gql_mutation_close_tickets_perms")
+            return
+        ensure_ticket_access(user, comment.ticket)
+        _require_close_rights(user, comment.ticket)
 
     @classmethod
     def _validate_mutation(cls, user, **data):
         super()._validate_mutation(user, **data)
-        _require_permission(user, "gql_mutation_resolve_grievance_perms")
-        comment = Comment.objects.filter(id=data.get("id")).select_related("ticket").first()
-        if comment is not None:
-            ensure_ticket_access(user, comment.ticket)
-            _require_status_move(comment.ticket, Ticket.TicketStatus.CLOSED)
-            _require_sensitive_closure_approval(user, comment.ticket)
+        cls._authorize(user, **data)
 
     @classmethod
     def _mutate(cls, user, **data):
@@ -446,27 +473,23 @@ class CloseTicketMutation(BaseHistoryModelUpdateMutationMixin, BaseMutation):
     _model = Ticket
 
     @classmethod
-    def _authorize_close(cls, user):
-        _require_permission(user, "gql_mutation_update_tickets_perms")
-        _require_permission(user, "gql_mutation_resolve_grievance_perms")
+    def _authorize_close(cls, user, **data):
+        _require_permission(user, "gql_mutation_close_tickets_perms")
+        ticket = _require_ticket_access(user, data.get("id"))
+        _require_assign_if_handler_changes(user, ticket, **data)
+        if ticket is not None:
+            _require_sensitivity_kept(user, ticket, **data)
+        _require_close_rights(user, ticket, **data)
 
     @classmethod
     def mutate_and_get_payload(cls, root, info, **data):
-        cls._authorize_close(_context_user(info))
-        ticket = _require_ticket_access(_context_user(info), data.get("id"))
-        _require_assign_if_handler_changes(_context_user(info), ticket, **data)
-        _require_status_move(ticket, Ticket.TicketStatus.CLOSED)
-        _require_sensitive_closure_approval(_context_user(info), ticket, **data)
+        cls._authorize_close(_context_user(info), **data)
         return super().mutate_and_get_payload(root, info, **data)
 
     @classmethod
     def _validate_mutation(cls, user, **data):
         super()._validate_mutation(user, **data)
-        cls._authorize_close(user)
-        ticket = _require_ticket_access(user, data.get("id"))
-        _require_assign_if_handler_changes(user, ticket, **data)
-        _require_status_move(ticket, Ticket.TicketStatus.CLOSED)
-        _require_sensitive_closure_approval(user, ticket, **data)
+        cls._authorize_close(user, **data)
 
     @classmethod
     def _mutate(cls, user, **data):
@@ -491,6 +514,91 @@ class CloseTicketMutation(BaseHistoryModelUpdateMutationMixin, BaseMutation):
 
     class Input(CloseTicketInputType):
         pass
+
+
+class ResolveTicketMutation(BaseHistoryModelUpdateMutationMixin, BaseMutation):
+    """In progress -> Resolved: what was done, the outcome and how the complainant was told."""
+
+    _mutation_class = "ResolveTicketMutation"
+    _mutation_module = "grievance_social_protection"
+    _model = Ticket
+
+    @classmethod
+    def _authorize(cls, user, **data):
+        _require_permission(user, "gql_mutation_resolve_grievance_perms")
+        ticket = _require_ticket_access(user, data.get("id"))
+        if ticket is not None and ticket.status != Ticket.TicketStatus.IN_PROGRESS:
+            raise ValidationError(
+                f"Only a grievance in progress can be resolved; this one is {_status_label(ticket.status)}."
+            )
+
+    @classmethod
+    def mutate_and_get_payload(cls, root, info, **data):
+        cls._authorize(_context_user(info), **data)
+        return super().mutate_and_get_payload(root, info, **data)
+
+    @classmethod
+    def _validate_mutation(cls, user, **data):
+        super()._validate_mutation(user, **data)
+        cls._authorize(user, **data)
+
+    @classmethod
+    def _mutate(cls, user, **data):
+        return _run_ticket_action(user, TicketService(user).resolve_ticket, data)
+
+    class Input(OpenIMISMutation.Input):
+        id = graphene.UUID(required=True)
+        comment = graphene.String(required=True)
+        outcome = graphene.String(required=True)
+        complainant_informed = graphene.String(required=False)
+
+
+class SendBackTicketMutation(BaseHistoryModelUpdateMutationMixin, BaseMutation):
+    """Resolved -> In progress: the complainant says it is not fixed. Needs the close right, since the
+    person who confirms a resolution is the one who can turn it down."""
+
+    _mutation_class = "SendBackTicketMutation"
+    _mutation_module = "grievance_social_protection"
+    _model = Ticket
+
+    @classmethod
+    def _authorize(cls, user, **data):
+        _require_permission(user, "gql_mutation_close_tickets_perms")
+        ticket = _require_ticket_access(user, data.get("id"))
+        if ticket is not None and ticket.status != Ticket.TicketStatus.RESOLVED:
+            raise ValidationError(
+                f"Only a resolved grievance can be sent back; this one is {_status_label(ticket.status)}."
+            )
+
+    @classmethod
+    def mutate_and_get_payload(cls, root, info, **data):
+        cls._authorize(_context_user(info), **data)
+        return super().mutate_and_get_payload(root, info, **data)
+
+    @classmethod
+    def _validate_mutation(cls, user, **data):
+        super()._validate_mutation(user, **data)
+        cls._authorize(user, **data)
+
+    @classmethod
+    def _mutate(cls, user, **data):
+        return _run_ticket_action(user, TicketService(user).send_back_ticket, data)
+
+    class Input(OpenIMISMutation.Input):
+        id = graphene.UUID(required=True)
+        reason = graphene.String(required=True)
+
+
+def _run_ticket_action(user, action, data):
+    client_mutation_id = data.pop("client_mutation_id", None)
+    data.pop("client_mutation_label", None)
+    response = action(data)
+    if client_mutation_id:
+        ticket = Ticket.objects.get(id=data.get("id"))
+        TicketMutation.object_mutated(user, client_mutation_id=client_mutation_id, ticket=ticket)
+    if not response["success"]:
+        return response
+    return None
 
 
 # ── GrievanceCategory mutations ──────────────────────────────────────────────

@@ -38,7 +38,8 @@ class StatusMoveTestCase(SimpleTestCase):
     def test_allowed_moves(self):
         for current, new in [
             (S.RECEIVED, S.IN_PROGRESS), (S.OPEN, S.IN_PROGRESS), (S.IN_PROGRESS, S.RESOLVED),
-            (S.IN_PROGRESS, S.CLOSED), (S.RESOLVED, S.CLOSED), (S.RECEIVED, S.RECEIVED), (S.CLOSED, None),
+            (S.IN_PROGRESS, S.CLOSED), (S.RESOLVED, S.CLOSED), (S.RESOLVED, S.IN_PROGRESS),
+            (S.RECEIVED, S.RECEIVED), (S.CLOSED, None),
         ]:
             with self.subTest(current=current, new=new):
                 _require_status_move(stored(current), new)
@@ -46,7 +47,7 @@ class StatusMoveTestCase(SimpleTestCase):
     def test_refused_moves(self):
         for current, new in [
             (S.RECEIVED, S.CLOSED), (S.RECEIVED, S.RESOLVED), (S.OPEN, S.CLOSED), (S.OPEN, S.RESOLVED),
-            (S.CLOSED, S.RECEIVED), (S.CLOSED, S.IN_PROGRESS), (S.RESOLVED, S.IN_PROGRESS),
+            (S.CLOSED, S.RECEIVED), (S.CLOSED, S.IN_PROGRESS), (S.RESOLVED, S.RECEIVED),
             (S.IN_PROGRESS, S.RECEIVED),
         ]:
             with self.subTest(current=current, new=new):
@@ -54,7 +55,7 @@ class StatusMoveTestCase(SimpleTestCase):
                     _require_status_move(stored(current), new)
 
     def test_close_refuses_a_received_grievance(self):
-        user = UserWithRights(127000, 127002, 127006)
+        user = UserWithRights(127000, 127006, 127011)
         info = SimpleNamespace(context=SimpleNamespace(user=user))
         with patch.object(BaseMutation, "mutate_and_get_payload", return_value="closed"):
             for status, closes in [(S.RECEIVED, False), (S.OPEN, False), (S.IN_PROGRESS, True), (S.RESOLVED, True)]:

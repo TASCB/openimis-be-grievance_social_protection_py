@@ -2,7 +2,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from django.contrib.auth.models import AnonymousUser
-from django.core.exceptions import PermissionDenied
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.test import SimpleTestCase
 from graphene import Schema
 from graphene.test import Client
@@ -92,7 +92,7 @@ class GQLTicketPermissionTestCase(SimpleTestCase):
             update_only,
             status=Ticket.TicketStatus.IN_PROGRESS,
         )
-        with self.assertRaises(PermissionDenied):
+        with self.assertRaises(ValidationError):
             UpdateTicketMutation._authorize_update(
                 update_only,
                 status=Ticket.TicketStatus.CLOSED,
@@ -104,10 +104,10 @@ class GQLTicketPermissionTestCase(SimpleTestCase):
         self._assert_authorized(CreateCommentMutation, UserWithRights(127005))
         self._assert_authorized(
             ResolveGrievanceByCommentMutation,
-            UserWithRights(127006),
+            UserWithRights(127006, 127011),
         )
         self._assert_authorized(ReopenTicketMutation, UserWithRights(127009))
-        CloseTicketMutation._authorize_close(UserWithRights(127002, 127006))
+        CloseTicketMutation._authorize_close(UserWithRights(127006, 127011))
 
     def test_view_only_user_cannot_query_comments(self):
         result = self.gql_client.execute(

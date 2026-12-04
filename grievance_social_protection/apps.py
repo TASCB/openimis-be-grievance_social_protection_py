@@ -73,6 +73,8 @@ DEFAULT_CFG = {
     "grievance_types": [DEFAULT_STRING, "Category A", "Category B"],
     "grievance_flags": [DEFAULT_STRING, "Flag A", "Flag B"],
     "grievance_channels": ["Web", "USSD", "Mobile App", "Call Center"],
+    # Default channels: always present (migration 0034), never edited or deleted (channel_rules.py).
+    "protected_grievance_channels": ["Web", "Mobile App", "USSD"],
     "default_responses": {DEFAULT_STRING: DEFAULT_STRING},
     "grievance_anonymized_fields": {DEFAULT_STRING: []},
     # CRON timedelta: {days},{hours}
@@ -157,6 +159,7 @@ class TicketConfig(AppConfig):
     grievance_types = []
     grievance_flags = []
     grievance_channels = []
+    protected_grievance_channels = DEFAULT_CFG["protected_grievance_channels"]
     default_responses = {}
     grievance_anonymized_fields = {}
     resolution_times = {}

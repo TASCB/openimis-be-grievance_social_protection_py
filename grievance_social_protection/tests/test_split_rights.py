@@ -129,7 +129,11 @@ class SetupRightsTestCase(SimpleTestCase):
         # skip the mixins' own authentication check: only the grievance right is under test here
         with patch.object(BaseHistoryModelCreateMutationMixin, "_validate_mutation", return_value=None), \
                 patch.object(BaseHistoryModelUpdateMutationMixin, "_validate_mutation", return_value=None), \
-                patch.object(BaseHistoryModelDeleteMutationMixin, "_validate_mutation", return_value=None):
+                patch.object(BaseHistoryModelDeleteMutationMixin, "_validate_mutation", return_value=None), \
+                patch.object(gql_mutations, "clean_channel_name"), \
+                patch.object(gql_mutations, "require_channel_editable"), \
+                patch.object(gql_mutations, "require_channels_deletable"):
+            # the channel name rules are tested in test_channel_rules
             mutation._validate_mutation(user, ids=[])
 
     def test_ticket_rights_no_longer_manage_setup(self):

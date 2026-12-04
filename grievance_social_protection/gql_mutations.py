@@ -27,6 +27,7 @@ from .services import (
 from .validations import user_associated_with_ticket
 from .location_scope import ensure_ticket_access
 from .sensitive_closure import is_sensitive, sensitive_after_update, ticket_is_sensitive
+from .channel_rules import clean_channel_name, require_channel_editable, require_channels_deletable
 
 
 # The whole workflow. Each move is its own action with its own right:
@@ -769,11 +770,13 @@ class CreateGrievanceChannelMutation(BaseHistoryModelCreateMutationMixin, BaseMu
     def _validate_mutation(cls, user, **data):
         super()._validate_mutation(user, **data)
         _require_permission(user, "gql_mutation_create_grievance_channels_perms")
+        clean_channel_name(data.get("name"))
 
     @classmethod
     def _mutate(cls, user, **data):
         data.pop("client_mutation_id", None)
         data.pop("client_mutation_label", None)
+        data["name"] = clean_channel_name(data.get("name"))
         service = GrievanceChannelService(user)
         response = service.create(data)
         if not response["success"]:
@@ -793,11 +796,14 @@ class UpdateGrievanceChannelMutation(BaseHistoryModelUpdateMutationMixin, BaseMu
     def _validate_mutation(cls, user, **data):
         super()._validate_mutation(user, **data)
         _require_permission(user, "gql_mutation_update_grievance_channels_perms")
+        require_channel_editable(data.get("id"))
+        clean_channel_name(data.get("name"), exclude_id=data.get("id"))
 
     @classmethod
     def _mutate(cls, user, **data):
         data.pop("client_mutation_id", None)
         data.pop("client_mutation_label", None)
+        data["name"] = clean_channel_name(data.get("name"), exclude_id=data.get("id"))
         service = GrievanceChannelService(user)
         response = service.update(data)
         if not response["success"]:
@@ -817,6 +823,7 @@ class DeleteGrievanceChannelMutation(BaseHistoryModelDeleteMutationMixin, BaseMu
     def _validate_mutation(cls, user, **data):
         super()._validate_mutation(user, **data)
         _require_permission(user, "gql_mutation_delete_grievance_channels_perms")
+        require_channels_deletable(data.get("ids"))
 
     class Input(OpenIMISMutation.Input):
         ids = graphene.List(graphene.UUID)

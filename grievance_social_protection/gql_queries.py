@@ -1781,6 +1781,14 @@ class GrievanceTypeGQL(DjangoObjectType):
 
 
 class GrievanceChannelGQL(DjangoObjectType):
+    # a default channel (Web, Mobile App, USSD): offered for filing but never edited or deleted
+    is_protected = graphene.Boolean()
+
+    def resolve_is_protected(self, info):
+        from .channel_rules import is_protected_channel
+
+        return is_protected_channel(self)
+
     class Meta:
         model = GrievanceChannel
         interfaces = (graphene.relay.Node,)

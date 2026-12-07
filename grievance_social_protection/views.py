@@ -12,6 +12,7 @@ from rest_framework.response import Response
 from core.views import check_user_rights
 
 from .apps import TicketConfig
+from .location_scope import ticket_queryset_for_user
 from .models import Ticket, TicketAttachment, TicketMutation
 from .work_status import mark_in_progress
 
@@ -40,6 +41,14 @@ MAX_FILE_SIZE = 25 * 1024 * 1024  # 25 MB
 MAX_FILES_PER_TICKET = 5
 
 
+OUTSIDE_LOCATION = "Ticket is outside the user's permitted location"
+
+
+def _within_location(user, ticket):
+    """Whether the ticket's place is within the user's locations, as for every other grievance action."""
+    return ticket_queryset_for_user(Ticket.objects.filter(id=ticket.id), user).exists()
+
+
 def _attachments_root():
     root = TicketConfig.tickets_attachments_root_path
     if root:
@@ -63,6 +72,8 @@ def attach(request):
     )
     if not attachment:
         return Response({"error": "not found"}, status=drf_status.HTTP_404_NOT_FOUND)
+    if not _within_location(request.user, attachment.ticket):
+        return Response({"error": OUTSIDE_LOCATION}, status=drf_status.HTTP_403_FORBIDDEN)
 
     root = _attachments_root()
     if not root or not attachment.url:
@@ -113,6 +124,8 @@ def upload(request):
         return Response(
             {"error": "ticket not found"}, status=drf_status.HTTP_404_NOT_FOUND
         )
+    if not _within_location(request.user, ticket):
+        return Response({"error": OUTSIDE_LOCATION}, status=drf_status.HTTP_403_FORBIDDEN)
 
     root = _attachments_root()
     if not root:

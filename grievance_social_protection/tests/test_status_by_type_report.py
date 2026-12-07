@@ -37,3 +37,9 @@ class StatusByTypeReportTests(TestCase):
         self.assertIn("legacygroup", sql)
         sql = str(Ticket.objects.filter(reporter_kind_filter("beneficiary")).query)
         self.assertIn("groupbeneficiary", sql)
+
+    def test_anonymous_means_no_reporter_and_no_named_person(self):
+        sql = str(Ticket.objects.filter(reporter_kind_filter("anonymous")).query)
+        self.assertIn('"reporter_type_id" IS NULL', sql)
+        self.assertIn('"external_reporter_first_name" IS NULL', sql)
+        self.assertIn('"external_reporter_last_name" IS NULL', sql)

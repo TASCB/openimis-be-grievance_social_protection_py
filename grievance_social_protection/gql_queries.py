@@ -418,6 +418,10 @@ def reporter_kind_filter(kind):
     if kind == "external":
         return Q(reporter_type__isnull=True) & (
             Q(external_reporter_first_name__isnull=False) | Q(external_reporter_last_name__isnull=False))
+    if kind == "anonymous":
+        # no reporter recorded and no external person named
+        return Q(reporter_type__isnull=True) & Q(external_reporter_first_name__isnull=True) & Q(
+            external_reporter_last_name__isnull=True)
     return Q(reporter_type__model__in=REPORTER_KIND_MODELS.get(kind, [kind]))
 
 

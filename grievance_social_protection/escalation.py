@@ -90,31 +90,13 @@ def _right_for_level(level):
     return perms[0] if perms else None
 
 
-def users_with_right(right):
-    from core.models import RoleRight, User, UserRole
-
-    role_ids = RoleRight.filter_queryset().filter(right_id=str(right)).values_list("role_id", flat=True)
-    i_user_ids = UserRole.filter_queryset().filter(role_id__in=list(role_ids)).values_list("user_id", flat=True)
-    return User.objects.filter(i_user_id__in=list(i_user_ids), validity_to__isnull=True)
-
-
 def owners(ticket, level=None):
     """The users responsible for the ticket at ``level`` (default: its current level): holders of that
     level's right who may see the ticket's place."""
-    from grievance_social_protection.location_scope import get_location_scope
+    from grievance_social_protection.audience import staff_for_ticket
 
     level = ticket.escalation_level if level is None else level
-    right = _right_for_level(level)
-    if not right:
-        return []
-    found = []
-    for user in users_with_right(right):
-        scope = get_location_scope(user)
-        if not scope.restricted or (
-            ticket.event_location_id and ticket.event_location_id in scope.allowed_location_ids
-        ):
-            found.append(user)
-    return found
+    return staff_for_ticket(ticket, _right_for_level(level))
 
 
 def system_user():

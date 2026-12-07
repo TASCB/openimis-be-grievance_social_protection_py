@@ -276,6 +276,10 @@ class TicketService(BaseService):
                 ticket_id = obj_data.get("id")
                 ticket = Ticket.objects.filter(id=ticket_id).first()
                 ensure_ticket_access(self.user, ticket)
+                if ticket.status != Ticket.TicketStatus.CLOSED:
+                    raise ValidationError(
+                        f"Only a closed grievance can be reopened; this one is {ticket.get_status_display()}."
+                    )
                 ticket.status = Ticket.TicketStatus.OPEN
                 self._check_if_comment_resolution(ticket_id)
                 ticket.save(username=self.user.username)

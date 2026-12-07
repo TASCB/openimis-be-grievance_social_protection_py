@@ -56,8 +56,8 @@ class UserWithRights:
         return all(int(permission) in self.rights for permission in permissions)
 
 
-def stored_ticket(handler=HANDLER):
-    return SimpleNamespace(id=TICKET_ID, attending_staff_id=handler, priority="Low", flags=None, status="IN_PROGRESS")
+def stored_ticket(handler=HANDLER, status="IN_PROGRESS"):
+    return SimpleNamespace(id=TICKET_ID, attending_staff_id=handler, priority="Low", flags=None, status=status)
 
 
 class AssignRightTestCase(SimpleTestCase):
@@ -112,7 +112,7 @@ class AssignRightTestCase(SimpleTestCase):
 class ReopenRightTestCase(SimpleTestCase):
     def _reopen(self, user):
         info = SimpleNamespace(context=SimpleNamespace(user=user))
-        with patch.object(gql_mutations, "_require_ticket_access", return_value=stored_ticket()), \
+        with patch.object(gql_mutations, "_require_ticket_access", return_value=stored_ticket(status="CLOSED")), \
                 patch.object(BaseMutation, "mutate_and_get_payload", return_value="authorized"):
             return ReopenTicketMutation.mutate_and_get_payload(None, info, id=TICKET_ID)
 

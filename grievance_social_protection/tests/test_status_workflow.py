@@ -9,6 +9,7 @@ from grievance_social_protection import gql_mutations
 from grievance_social_protection.gql_mutations import (
     CloseTicketMutation,
     CreateTicketMutation,
+    ReopenTicketMutation,
     UpdateTicketMutation,
     _require_status_move,
 )
@@ -68,6 +69,20 @@ class StatusMoveTestCase(SimpleTestCase):
                     else:
                         with self.assertRaises(ValidationError):
                             CloseTicketMutation.mutate_and_get_payload(None, info, id=TICKET_ID, comment="Done")
+
+    def test_reopen_only_a_closed_grievance(self):
+        user = UserWithRights(127000, 127009)
+        info = SimpleNamespace(context=SimpleNamespace(user=user))
+        with patch.object(BaseMutation, "mutate_and_get_payload", return_value="reopened"):
+            for status in (S.RECEIVED, S.OPEN, S.IN_PROGRESS, S.RESOLVED, S.CLOSED):
+                with self.subTest(status=status), \
+                        patch.object(gql_mutations, "_require_ticket_access", return_value=stored(status)):
+                    if status == S.CLOSED:
+                        self.assertEqual(
+                            ReopenTicketMutation.mutate_and_get_payload(None, info, id=TICKET_ID), "reopened")
+                    else:
+                        with self.assertRaises(ValidationError):
+                            ReopenTicketMutation.mutate_and_get_payload(None, info, id=TICKET_ID)
 
     def test_edit_cannot_reopen_by_status(self):
         user = UserWithRights(127000, 127002, 127006)

@@ -69,6 +69,14 @@ def _require_status_move(ticket, new_status):
         )
 
 
+def _require_reopenable(ticket):
+    """Only a closed grievance can be reopened; one still being worked on is moved by its own actions."""
+    if ticket is not None and ticket.status != Ticket.TicketStatus.CLOSED:
+        raise ValidationError(
+            f"Only a closed grievance can be reopened; this one is {_status_label(ticket.status)}."
+        )
+
+
 def _require_edit_status_move(ticket, new_status):
     """An edit changes status only by starting work; the other moves are actions with their own rights."""
     if not new_status or (ticket is not None and str(new_status) == str(ticket.status)):
@@ -436,14 +444,14 @@ class ReopenTicketMutation(BaseHistoryModelUpdateMutationMixin, BaseMutation):
     @classmethod
     def mutate_and_get_payload(cls, root, info, **data):
         _require_permission(_context_user(info), "gql_mutation_reopen_tickets_perms")
-        _require_ticket_access(_context_user(info), data.get("id"))
+        _require_reopenable(_require_ticket_access(_context_user(info), data.get("id")))
         return super().mutate_and_get_payload(root, info, **data)
 
     @classmethod
     def _validate_mutation(cls, user, **data):
         super()._validate_mutation(user, **data)
         _require_permission(user, "gql_mutation_reopen_tickets_perms")
-        _require_ticket_access(user, data.get("id"))
+        _require_reopenable(_require_ticket_access(user, data.get("id")))
 
     @classmethod
     def _mutate(cls, user, **data):
@@ -457,7 +465,7 @@ class ReopenTicketMutation(BaseHistoryModelUpdateMutationMixin, BaseMutation):
             ticket_id = data.get("id")
             ticket = Ticket.objects.get(id=ticket_id)
             TicketMutation.object_mutated(
-                user, client_mutation_id=client_mutation_id, Ticket=ticket
+                user, client_mutation_id=client_mutation_id, ticket=ticket
             )
 
         if not response["success"]:

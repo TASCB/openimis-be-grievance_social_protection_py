@@ -54,6 +54,10 @@ class Ticket(HistoryBusinessModel):
     )
     priority = models.CharField(max_length=20, blank=True, null=True)
     due_date = models.DateField(blank=True, null=True)
+    # 0: with the district (not escalated), 1: escalated to the region, 2: escalated to TASAF HQ.
+    # Each escalation is recorded in json_ext["escalations"] (escalation.py).
+    escalation_level = models.SmallIntegerField(default=0)
+    escalated_at = models.DateTimeField(blank=True, null=True)
 
     category = models.CharField(max_length=255, blank=True, null=True)
     flags = models.CharField(max_length=255, blank=True, null=True)

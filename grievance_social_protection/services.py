@@ -267,6 +267,77 @@ class TicketService(BaseService):
                 model_name=self.OBJECT_TYPE.__name__, method="send_back_ticket", exception=exc
             )
 
+    @register_service_signal("ticket_service.escalate_ticket")
+    @check_authentication
+    def escalate_ticket(self, obj_data):
+        """Moves a grievance up one level (district -> region -> TASAF HQ); the status stays. By hand it
+        needs a reason, which also becomes a comment; the daily job passes ``automatic``."""
+        from grievance_social_protection import escalation
+
+        try:
+            with transaction.atomic():
+                ticket = Ticket.objects.filter(id=obj_data.get("id")).first()
+                if not ticket:
+                    raise ValidationError("Ticket not found")
+                automatic = bool(obj_data.get("automatic"))
+                if not automatic:
+                    ensure_ticket_access(self.user, ticket)
+                reason = (obj_data.get("reason") or "").strip()
+                if not reason:
+                    raise ValidationError("Say why the grievance is escalated")
+                previous_handler_id = ticket.attending_staff_id
+                record = escalation.escalate(ticket, by=self.user, reason=reason, automatic=automatic)
+                if not automatic:
+                    self._add_comment(
+                        ticket, f"Escalated to {escalation.level_name(record['level'])}: {reason}"
+                    )
+                ticket.save(username=self.user.username)
+                return {
+                    "success": True,
+                    "message": "Ok",
+                    "detail": "escalate_ticket",
+                    "data": {
+                        "id": str(ticket.id),
+                        "level": record["level"],
+                        "automatic": automatic,
+                        "reason": reason,
+                        "previous_handler_id": str(previous_handler_id) if previous_handler_id else None,
+                    },
+                }
+        except Exception as exc:
+            return output_exception(
+                model_name=self.OBJECT_TYPE.__name__, method="escalate_ticket", exception=exc
+            )
+
+    @register_service_signal("ticket_service.warn_deadline")
+    @check_authentication
+    def warn_deadline(self, obj_data):
+        """Records that the handler was warned of the coming deadline; the notification adapter tells them."""
+        try:
+            with transaction.atomic():
+                ticket = Ticket.objects.filter(id=obj_data.get("id")).first()
+                if not ticket:
+                    raise ValidationError("Ticket not found")
+                deadline = obj_data["deadline"]
+                ext = dict(ticket.json_ext or {})
+                ext["deadline_warning_for"] = deadline.isoformat()
+                ticket.json_ext = ext
+                ticket.save(username=self.user.username)
+                return {
+                    "success": True,
+                    "message": "Ok",
+                    "detail": "warn_deadline",
+                    "data": {
+                        "id": str(ticket.id),
+                        "deadline": deadline.isoformat(),
+                        "handler_id": str(ticket.attending_staff_id) if ticket.attending_staff_id else None,
+                    },
+                }
+        except Exception as exc:
+            return output_exception(
+                model_name=self.OBJECT_TYPE.__name__, method="warn_deadline", exception=exc
+            )
+
     @register_service_signal("ticket_service.reopen_ticket")
     @check_authentication
     def reopen_ticket(self, obj_data):

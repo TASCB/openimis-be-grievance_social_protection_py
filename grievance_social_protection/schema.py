@@ -412,6 +412,7 @@ class Mutation(graphene.ObjectType):
     close_ticket = CloseTicketMutation.Field()
     resolve_ticket = ResolveTicketMutation.Field()
     send_back_ticket = SendBackTicketMutation.Field()
+    escalate_ticket = EscalateTicketMutation.Field()
     reopen_ticket = ReopenTicketMutation.Field()
 
     create_grievance_category = CreateGrievanceCategoryMutation.Field()

@@ -598,6 +598,45 @@ class SendBackTicketMutation(BaseHistoryModelUpdateMutationMixin, BaseMutation):
         reason = graphene.String(required=True)
 
 
+class EscalateTicketMutation(BaseHistoryModelUpdateMutationMixin, BaseMutation):
+    """Moves a grievance up one level by hand (district -> region -> TASAF HQ), with a reason. The daily job
+    escalates overdue ones on its own (escalation.py)."""
+
+    _mutation_class = "EscalateTicketMutation"
+    _mutation_module = "grievance_social_protection"
+    _model = Ticket
+
+    @classmethod
+    def _authorize(cls, user, **data):
+        from grievance_social_protection.escalation import require_escalatable
+
+        _require_permission(user, "gql_mutation_escalate_tickets_perms")
+        ticket = _require_ticket_access(user, data.get("id"))
+        if ticket is not None:
+            require_escalatable(ticket)
+        if not (data.get("reason") or "").strip():
+            raise ValidationError("Say why the grievance is escalated.")
+
+    @classmethod
+    def mutate_and_get_payload(cls, root, info, **data):
+        cls._authorize(_context_user(info), **data)
+        return super().mutate_and_get_payload(root, info, **data)
+
+    @classmethod
+    def _validate_mutation(cls, user, **data):
+        super()._validate_mutation(user, **data)
+        cls._authorize(user, **data)
+
+    @classmethod
+    def _mutate(cls, user, **data):
+        data.pop("automatic", None)  # only the daily job escalates automatically
+        return _run_ticket_action(user, TicketService(user).escalate_ticket, data)
+
+    class Input(OpenIMISMutation.Input):
+        id = graphene.UUID(required=True)
+        reason = graphene.String(required=True)
+
+
 def _run_ticket_action(user, action, data):
     client_mutation_id = data.pop("client_mutation_id", None)
     data.pop("client_mutation_label", None)

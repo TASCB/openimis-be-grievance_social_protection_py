@@ -61,6 +61,19 @@ DEFAULT_CFG = {
     # Confirm and close: closing a grievance (after Resolve, or directly) and sending a resolution back
     # to In progress. Resolving stays with 127006 (gql_mutation_resolve_grievance_perms).
     "gql_mutation_close_tickets_perms": ["127011"],
+    # Escalation (escalation.py): a grievance not resolved in time moves up from the district to the region,
+    # then to TASAF HQ. Escalating by hand needs 127012 (migration 0036 gives it to roles that can assign).
+    # Owners of each level are the users with that level's right whose locations cover the grievance;
+    # no role holds them yet: who handles escalations is still to be agreed.
+    "gql_mutation_escalate_tickets_perms": ["127012"],
+    "grievance_escalation_region_perms": ["127013"],
+    "grievance_escalation_hq_perms": ["127014"],
+    # Days a grievance may stay with the region before the daily job sends it on to HQ.
+    "escalation_days_at_region": 7,
+    # The daily job warns the handler this many days before the deadline (0: no warning).
+    "escalation_warning_days": 2,
+    # Whose name the daily job's changes are recorded under.
+    "escalation_system_username": "Admin",
     # What a resolution came to, code -> label; recorded with each Resolve.
     "resolution_outcomes": {
         "RESOLVED_IN_FAVOUR": "Resolved in the complainant's favour",
@@ -123,6 +136,12 @@ class TicketConfig(AppConfig):
     gql_mutation_assign_tickets_perms = []
     gql_mutation_reopen_tickets_perms = []
     gql_mutation_close_tickets_perms = []
+    gql_mutation_escalate_tickets_perms = []
+    grievance_escalation_region_perms = []
+    grievance_escalation_hq_perms = []
+    escalation_days_at_region = 7
+    escalation_warning_days = 2
+    escalation_system_username = "Admin"
     resolution_outcomes = {}
     gql_query_grievance_dashboard_perms = []
     gql_query_grievance_report_summary_perms = []

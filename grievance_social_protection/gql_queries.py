@@ -669,7 +669,9 @@ def _legacy_status_bucket(ticket):
     status = str(ticket.status or "").upper().replace(" ", "_").replace("-", "_")
     if status in {"CLOSED", "RESOLVED"}:
         return "closed"
-    if status in {"ESCALATED", "ESCALATED_TO_TMU", "TMU"}:
+    # escalation is a level, not a status (escalation.py): an unresolved grievance escalated to the region or
+    # HQ counts as escalated; the old status codes are kept for rows imported from the previous system
+    if (getattr(ticket, "escalation_level", 0) or 0) > 0 or status in {"ESCALATED", "ESCALATED_TO_TMU", "TMU"}:
         return "escalated"
     if status in {"REASSIGNED", "RE_ASSIGNED"}:
         return "reassigned"
@@ -1569,6 +1571,7 @@ class TicketGQLType(DjangoObjectType):
             "date_of_incident": ["exact", "istartswith", "icontains", "iexact"],
             "date_created": ["exact", "istartswith", "icontains", "iexact"],
             "event_location": ["exact", "isnull"],
+            "escalation_level": ["exact", "gte"],
             "external_reporter_first_name": ["exact", "istartswith", "icontains", "iexact"],
             "external_reporter_last_name": ["exact", "istartswith", "icontains", "iexact"],
             "external_reporter_phone": ["exact", "istartswith", "icontains", "iexact"],
